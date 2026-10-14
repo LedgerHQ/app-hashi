@@ -4,7 +4,9 @@
 
 #include "../bitcoin_app_base/src/boilerplate/dispatcher.h"
 
+#define SUI_RECIPIENT_LEN 32
+
 bool display_transaction(dispatcher_context_t *dc,
-                         int64_t value_spent,
-                         uint64_t magic_input_value,
+                         uint64_t amount,
+                         const uint8_t sui_recipient[static SUI_RECIPIENT_LEN],
                          uint64_t fee);

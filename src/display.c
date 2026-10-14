@@ -22,38 +22,44 @@ static void review_choice(bool approved) {
 // stores pointers to them that must remain valid long term.
 static nbgl_layoutTagValue_t pairs[MAX_N_PAIRS];
 static nbgl_layoutTagValueList_t pairList;
-static char value_str[32], magic_value_str[32], fee_str[32];
+static char amount_str[32], fee_str[32];
+// "0x" followed by 2 lowercase hex characters per byte, and the terminating null
+static char sui_recipient_str[2 + 2 * SUI_RECIPIENT_LEN + 1];
+
+static void format_sui_address(const uint8_t address[static SUI_RECIPIENT_LEN],
+                               char out[static sizeof(sui_recipient_str)]) {
+    static const char hex_digits[] = "0123456789abcdef";
+    out[0] = '0';
+    out[1] = 'x';
+    for (int i = 0; i < SUI_RECIPIENT_LEN; i++) {
+        out[2 + 2 * i] = hex_digits[address[i] >> 4];
+        out[2 + 2 * i + 1] = hex_digits[address[i] & 0x0f];
+    }
+    out[2 + 2 * SUI_RECIPIENT_LEN] = '\0';
+}
 
 bool display_transaction(dispatcher_context_t *dc,
-                         int64_t value_spent,
-                         uint64_t magic_input_value,
+                         uint64_t amount,
+                         const uint8_t sui_recipient[static SUI_RECIPIENT_LEN],
                          uint64_t fee) {
-    uint64_t value_spent_abs = value_spent < 0 ? -value_spent : value_spent;
-    format_sats_amount(COIN_COINID_SHORT, value_spent_abs, value_str);
-    format_sats_amount(COIN_COINID_SHORT, magic_input_value, magic_value_str);
+    format_sats_amount(COIN_COINID_SHORT, amount, amount_str);
+    format_sui_address(sui_recipient, sui_recipient_str);
     format_sats_amount(COIN_COINID_SHORT, fee, fee_str);
 
     int n_pairs = 0;
     pairs[n_pairs++] = (nbgl_layoutTagValue_t) {
         .item = "Transaction type",
-        .value = "FOO",
+        .value = "Hashi deposit",
     };
 
-    if (value_spent >= 0) {
-        pairs[n_pairs++] = (nbgl_layoutTagValue_t) {
-            .item = "Value spent",
-            .value = value_str,
-        };
-    } else {
-        pairs[n_pairs++] = (nbgl_layoutTagValue_t) {
-            .item = "Value received",
-            .value = value_str,
-        };
-    }
+    pairs[n_pairs++] = (nbgl_layoutTagValue_t) {
+        .item = "Amount",
+        .value = amount_str,
+    };
 
     pairs[n_pairs++] = (nbgl_layoutTagValue_t) {
-        .item = "Magic value",
-        .value = magic_value_str,
+        .item = "Sui recipient",
+        .value = sui_recipient_str,
     };
 
     pairs[n_pairs++] = (nbgl_layoutTagValue_t) {
@@ -71,9 +77,9 @@ bool display_transaction(dispatcher_context_t *dc,
     nbgl_useCaseReview(TYPE_TRANSACTION,
                        &pairList,
                        &ICON_APP_ACTION,
-                       "Review transaction\nto a FOO output",
+                       "Review transaction\nto deposit to Sui",
                        NULL,
-                       "Sign transaction\nto create a FOO output?",
+                       "Sign transaction\nto deposit to Sui?",
                        review_choice);
 
     // blocking call until the user approves or rejects the transaction
