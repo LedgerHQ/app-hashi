@@ -1,4 +1,5 @@
 #include <stdbool.h>
+#include <string.h>
 
 #include "../bitcoin_app_base/src/boilerplate/dispatcher.h"
 #include "../bitcoin_app_base/src/common/bitvector.h"
@@ -16,8 +17,36 @@
 // Proprietary PSBT output field carrying the Sui recipient of the deposit:
 // type 0xFC, identifier length 5, identifier "hashi", subtype 0x00 (BIP-174 proprietary type)
 static const uint8_t PSBT_OUT_HASHI_SUI_RECIPIENT[] = {0xfc, 0x05, 'h', 'a', 's', 'h', 'i', 0x00};
+// type and identifier of every Hashi proprietary key, whatever its subtype and key data
+#define HASHI_KEY_PREFIX_LEN 7
 
 #define P2TR_SCRIPTPUBKEY_LEN 34
+
+// Hashi proprietary keys found in one output map
+typedef struct {
+    unsigned int n_hashi_keys;
+    bool has_sui_recipient_key;
+} hashi_keys_t;
+
+static void hashi_output_keys_callback(dispatcher_context_t *dc,
+                                       hashi_keys_t *hashi_keys,
+                                       const merkleized_map_commitment_t *map_commitment,
+                                       int index,
+                                       buffer_t *data) {
+    UNUSED(dc), UNUSED(map_commitment), UNUSED(index);
+
+    size_t key_len = data->size - data->offset;
+    const uint8_t *key = data->ptr + data->offset;
+    if (key_len < HASHI_KEY_PREFIX_LEN ||
+        memcmp(key, PSBT_OUT_HASHI_SUI_RECIPIENT, HASHI_KEY_PREFIX_LEN) != 0) {
+        return;
+    }
+    ++hashi_keys->n_hashi_keys;
+    if (key_len == sizeof(PSBT_OUT_HASHI_SUI_RECIPIENT) &&
+        memcmp(key, PSBT_OUT_HASHI_SUI_RECIPIENT, key_len) == 0) {
+        hashi_keys->has_sui_recipient_key = true;
+    }
+}
 // records the external output's amount and Sui recipient across calls
 static uint64_t deposit_amount;
 static uint8_t sui_recipient[SUI_RECIPIENT_LEN];
@@ -92,18 +121,51 @@ static bool validate_transaction(dispatcher_context_t *dc,
         return false;
     }
 
-    // this output is external. Verify that:
-    // - it is a P2TR output
-    // - its map carries the Sui recipient field, with a 32-byte value
-
-    // obtain the commitment to the i-th output's map
+    // Exactly one Hashi key in the whole PSBT: the Sui recipient key, on the deposit output. A Hashi
+    // key with another subtype or with key data belongs to an address scheme this app does not
+    // know, and a Hashi key on a change output is unexpected: both are refused.
     merkleized_map_commitment_t output_map;
+    for (unsigned int i = 0; i < st->n_outputs; i++) {
+        hashi_keys_t hashi_keys = {0};
+        if (0 > call_get_merkleized_map_with_callback(
+                    dc,
+                    (void *) &hashi_keys,
+                    st->outputs_root,
+                    st->n_outputs,
+                    i,
+                    (merkle_tree_elements_callback_t) hashi_output_keys_callback,
+                    &output_map)) {
+            PRINTF("Failed to get output map\n");
+            SEND_SW(dc, SW_INCORRECT_DATA);
+            return false;
+        }
+        bool is_deposit_output = (int) i == external_output_index;
+        if ((!is_deposit_output && hashi_keys.n_hashi_keys != 0) ||
+            (is_deposit_output && hashi_keys.n_hashi_keys > 1)) {
+            PRINTF("Unexpected Hashi key on output %d\n", i);
+            SEND_SW(dc, SW_INCORRECT_DATA);
+            return false;
+        }
+        if (is_deposit_output && hashi_keys.n_hashi_keys == 1 &&
+            !hashi_keys.has_sui_recipient_key) {
+            PRINTF("Unknown Hashi key on the deposit output\n");
+            SEND_SW(dc, SW_INCORRECT_DATA);
+            return false;
+        }
+    }
+
+    // the deposit output is external. Verify that:
+    // - it is a P2TR output
+    // - its map carries the Sui recipient field, with a 32-byte value that is not all zeros
+
+    // obtain the commitment to the deposit output's map
     if (0 > call_get_merkleized_map(dc,
                                     st->outputs_root,
                                     st->n_outputs,
                                     external_output_index,
                                     &output_map)) {
         PRINTF("Failed to get output map\n");
+        SEND_SW(dc, SW_INCORRECT_DATA);
         return false;
     }
 
@@ -144,6 +206,16 @@ static bool validate_transaction(dispatcher_context_t *dc,
                                                sizeof(sui_recipient));
     if (result_len != SUI_RECIPIENT_LEN) {
         PRINTF("Missing or invalid Sui recipient field: %d\n", result_len);
+        SEND_SW(dc, SW_INCORRECT_DATA);
+        return false;
+    }
+
+    uint8_t zero_address_bits = 0;
+    for (size_t i = 0; i < SUI_RECIPIENT_LEN; i++) {
+        zero_address_bits |= sui_recipient[i];
+    }
+    if (zero_address_bits == 0) {
+        PRINTF("The Sui recipient is the all-zero address\n");
         SEND_SW(dc, SW_INCORRECT_DATA);
         return false;
     }

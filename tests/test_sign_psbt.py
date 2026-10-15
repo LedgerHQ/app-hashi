@@ -31,6 +31,7 @@ DEPOSIT_AMOUNT = 100000
 FEE = 500
 
 SW_INCORRECT_DATA = 0x6A80
+SW_NOT_SUPPORTED = 0x6A82
 
 WALLET = WalletPolicy(
     "",
@@ -231,3 +232,101 @@ def test_sign_psbt_deposit_wpkh_change_on_receive_path(client: RaggerClient) -> 
     with pytest.raises(ExceptionRAPDU) as e:
         client.sign_psbt(psbt, WPKH_WALLET, None)
     assert e.value.status == SW_INCORRECT_DATA
+
+
+def test_sign_psbt_deposit_wpkh_missing_non_witness_utxo(client: RaggerClient) -> None:
+    # the base of derived apps refuses a SegWit v0 input without its non-witness UTXO, where the
+    # Bitcoin app only shows a warning
+    psbt = make_wpkh_deposit_psbt()
+    psbt.inputs[0].non_witness_utxo = None
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None)
+    assert e.value.status == SW_NOT_SUPPORTED
+
+
+def test_sign_psbt_deposit_wpkh_external_input(client: RaggerClient) -> None:
+    # without its BIP32 derivation, the input does not belong to the wallet policy
+    psbt = make_wpkh_deposit_psbt()
+    psbt.inputs[0].hd_keypaths = {}
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None)
+    assert e.value.status == SW_INCORRECT_DATA
+
+
+@pytest.mark.parametrize("hashi_key", [
+    # a Hashi key with an unknown subtype, alone
+    bytes.fromhex("fc05") + b"hashi" + bytes.fromhex("01"),
+    # the Sui recipient key followed by key data
+    HASHI_SUI_RECIPIENT_KEY + bytes.fromhex("01"),
+])
+def test_sign_psbt_deposit_wpkh_unknown_hashi_key(client: RaggerClient, hashi_key: bytes) -> None:
+    psbt = make_wpkh_deposit_psbt()
+    del psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY]
+    psbt.outputs[0].unknown[hashi_key] = WPKH_SUI_RECIPIENT
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None)
+    assert e.value.status == SW_INCORRECT_DATA
+
+
+@pytest.mark.parametrize("hashi_key", [
+    bytes.fromhex("fc05") + b"hashi" + bytes.fromhex("01"),
+    HASHI_SUI_RECIPIENT_KEY + bytes.fromhex("01"),
+])
+def test_sign_psbt_deposit_wpkh_second_hashi_key(client: RaggerClient, hashi_key: bytes) -> None:
+    # another Hashi key next to a valid Sui recipient field
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].unknown[hashi_key] = WPKH_SUI_RECIPIENT
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None)
+    assert e.value.status == SW_INCORRECT_DATA
+
+
+def test_sign_psbt_deposit_wpkh_hashi_key_on_change(client: RaggerClient) -> None:
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[1].unknown[HASHI_SUI_RECIPIENT_KEY] = WPKH_SUI_RECIPIENT
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None)
+    assert e.value.status == SW_INCORRECT_DATA
+
+
+def test_sign_psbt_deposit_wpkh_zero_sui_recipient(client: RaggerClient) -> None:
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY] = bytes(32)
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None)
+    assert e.value.status == SW_INCORRECT_DATA
+
+
+# Deposit output and Sui recipient of a deposit built by the Hashi frontend on signet
+# (txid 24a7a014957e9f1a405e4a970cc7011903e2130d771277b644c2587d79a3e360), where the Sui recipient
+# 0xe164…297f has the deposit address tb1pmraa2txmcauv88fvxj6ev0wfemlyy3g0l2nkdtpf5df3npere30s7t0ntn
+HASHI_FRONTEND_DEPOSIT_SCRIPT = bytes.fromhex("5120") + bytes.fromhex(
+    "d8fbd52cdbc778c39d2c34b5963dc9cefe42450ffaa766ac29a353198723cc5f")
+HASHI_FRONTEND_DEPOSIT_AMOUNT = 50000
+HASHI_FRONTEND_SUI_RECIPIENT = bytes.fromhex(
+    "e164189245bd1459c2529e5867031681d87db03aaeeb705571c630b18769297f")
+
+
+def test_sign_psbt_deposit_hashi_frontend(navigator: Navigator, firmware: Firmware, client: RaggerClient, test_name: str) -> None:
+    # the Hashi frontend's deposit output, funded by an input of this wallet, with the change on
+    # the change branch
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].script = HASHI_FRONTEND_DEPOSIT_SCRIPT
+    psbt.outputs[0].amount = HASHI_FRONTEND_DEPOSIT_AMOUNT
+    psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY] = HASHI_FRONTEND_SUI_RECIPIENT
+    psbt.outputs[1].amount = WPKH_INPUT_AMOUNT - HASHI_FRONTEND_DEPOSIT_AMOUNT - 153
+
+    sign_results = client.sign_psbt(psbt, WPKH_WALLET, None,
+                                    navigator=navigator,
+                                    instructions=sign_psbt_instruction_approve(
+                                        firmware),
+                                    testname=test_name)
+
+    assert len(sign_results) == 1
+    assert sign_results[0][0] == 0
