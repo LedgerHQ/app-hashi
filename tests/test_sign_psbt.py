@@ -16,6 +16,9 @@ from ragger.navigator import Navigator
 from ragger.firmware import Firmware
 
 from .conftest import RaggerClient
+from .hashi_address import (TESTNET_GUARDIAN_KEY, TESTNET_MPC_MASTER_KEY, deposit_script_pubkey,
+                            decode_segwit_v1_address, deposit_script_pubkey_mainnet,
+                            synthetic_keypair_sec1_xonly, deposit_script_pubkey_testnet)
 from .instructions import *
 
 
@@ -24,14 +27,31 @@ from .instructions import *
 HASHI_SUI_RECIPIENT_KEY = bytes.fromhex("fc05") + b"hashi" + bytes.fromhex("00")
 SUI_RECIPIENT = bytes.fromhex("5f3a9c1e2b7d4806a1c3e5f7092b4d6f8a0c2e4f6b8d0a1c3e5f708192a3b4c5")
 
-# P2TR output paying an arbitrary taproot key, external to the wallet policy
-DEPOSIT_SCRIPT = bytes.fromhex("5120") + bytes.fromhex(
-    "87b40f2196ee01cdf1aeedda82c2696cd656254a130f8ab4a9744d5468cdd705")
+# P2TR output paying the deposit address of the recipient, external to the wallet policy
+DEPOSIT_SCRIPT = deposit_script_pubkey_testnet(SUI_RECIPIENT)
 DEPOSIT_AMOUNT = 100000
 FEE = 500
 
 SW_INCORRECT_DATA = 0x6A80
 SW_NOT_SUPPORTED = 0x6A82
+SW_DENY = 0x6985
+
+# error codes sent with SW_INCORRECT_DATA, as in src/hashi_errors.h
+EC_EXTERNAL_INPUT = 0x8001
+EC_NOT_A_DEPOSIT = 0x8002
+EC_EXTRA_OP_RETURN_OUTPUT = 0x8003
+EC_DERIVED_OUTPUT_NOT_CHANGE = 0x8004
+EC_EXTRA_EXTERNAL_OUTPUT = 0x8005
+EC_OUTPUT_NOT_P2TR = 0x8006
+EC_RECIPIENT_BAD_LENGTH = 0x8007
+EC_UNKNOWN_HASHI_KEY = 0x8008
+EC_KEY_MISPLACED = 0x8009
+EC_RECIPIENT_ALL_ZERO = 0x800A
+EC_BELOW_MINIMUM = 0x800B
+EC_ADDRESS_MISMATCH = 0x800D
+EC_DERIVATION_FAILED = 0x800E
+
+DEPOSIT_MINIMUM = 30000
 
 WALLET = WalletPolicy(
     "",
@@ -91,18 +111,21 @@ WPKH_WALLET = WalletPolicy(
 WPKH_INPUT_AMOUNT = 196457
 WPKH_DEPOSIT_AMOUNT = 30000
 WPKH_CHANGE_AMOUNT = 166151
-WPKH_DEPOSIT_SCRIPT = bytes.fromhex("5120") + bytes.fromhex(
-    "0965b0cc7b8041e5920eead19aa8842a4ba3232d98f495536599d6350eecf6aa")
 WPKH_SUI_RECIPIENT = bytes([0x11] * 32)
+WPKH_DEPOSIT_SCRIPT = deposit_script_pubkey_testnet(WPKH_SUI_RECIPIENT)
 
 
-def make_wpkh_deposit_psbt() -> PSBT:
+def make_wpkh_deposit_psbt(xpub: str = WPKH_XPUB,
+                           fingerprint: bytes = WPKH_FINGERPRINT,
+                           account_path: list = WPKH_ACCOUNT_PATH,
+                           deposit_script: bytes = WPKH_DEPOSIT_SCRIPT) -> PSBT:
     """
     Builds a PSBTv2 shaped like the one Ledger Wallet sends for a native SegWit account: one
-    P2WPKH input (m/84'/1'/0'/0/0) carrying both its witness and its non-witness UTXO, the
-    deposit output (output 0) and a change output (output 1, m/84'/1'/0'/1/0).
+    P2WPKH input (<account>/0/0) carrying both its witness and its non-witness UTXO, the
+    deposit output (output 0) and a change output (output 1, <account>/1/0). The default account
+    is the testnet one at m/84'/1'/0'.
     """
-    account = BIP32.from_xpub(WPKH_XPUB)
+    account = BIP32.from_xpub(xpub)
     input_pubkey = account.get_pubkey_from_path("m/0/0")
     change_pubkey = account.get_pubkey_from_path("m/1/0")
     input_script = bytes.fromhex("0014") + hash160(input_pubkey)
@@ -120,7 +143,7 @@ def make_wpkh_deposit_psbt() -> PSBT:
     tx = CTransaction()
     tx.nVersion = 2
     tx.vin = [CTxIn(COutPoint(prev_tx.sha256, 1), nSequence=0xfffffffd)]
-    tx.vout = [CTxOut(WPKH_DEPOSIT_AMOUNT, WPKH_DEPOSIT_SCRIPT),
+    tx.vout = [CTxOut(WPKH_DEPOSIT_AMOUNT, deposit_script),
                CTxOut(WPKH_CHANGE_AMOUNT, change_script)]
 
     psbt = PSBT(tx)
@@ -129,12 +152,10 @@ def make_wpkh_deposit_psbt() -> PSBT:
 
     psbt.inputs[0].non_witness_utxo = prev_tx
     psbt.inputs[0].witness_utxo = prev_tx.vout[1]
-    psbt.inputs[0].hd_keypaths[input_pubkey] = KeyOriginInfo(
-        WPKH_FINGERPRINT, WPKH_ACCOUNT_PATH + [0, 0])
+    psbt.inputs[0].hd_keypaths[input_pubkey] = KeyOriginInfo(fingerprint, account_path + [0, 0])
 
     psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY] = WPKH_SUI_RECIPIENT
-    psbt.outputs[1].hd_keypaths[change_pubkey] = KeyOriginInfo(
-        WPKH_FINGERPRINT, WPKH_ACCOUNT_PATH + [1, 0])
+    psbt.outputs[1].hd_keypaths[change_pubkey] = KeyOriginInfo(fingerprint, account_path + [1, 0])
 
     psbt.convert_to_v2()
 
@@ -143,6 +164,14 @@ def make_wpkh_deposit_psbt() -> PSBT:
     result.deserialize(psbt.serialize())
     assert result.version == 2
     return result
+
+
+def assert_refused(client: RaggerClient, psbt: PSBT, wallet: WalletPolicy, error_code: int) -> None:
+    """The device refuses the PSBT with SW_INCORRECT_DATA and the given error code."""
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, wallet, None)
+    assert e.value.status == SW_INCORRECT_DATA
+    assert e.value.data == error_code.to_bytes(2, "big")
 
 
 def test_sign_psbt_deposit(navigator: Navigator, firmware: Firmware, client: RaggerClient, test_name: str) -> None:
@@ -171,17 +200,13 @@ def test_sign_psbt_deposit(navigator: Navigator, firmware: Firmware, client: Rag
 def test_sign_psbt_deposit_missing_field(client: RaggerClient) -> None:
     psbt = make_deposit_psbt(sui_recipient=None)
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WALLET, EC_NOT_A_DEPOSIT)
 
 
 def test_sign_psbt_deposit_short_field(client: RaggerClient) -> None:
     psbt = make_deposit_psbt(sui_recipient=SUI_RECIPIENT[:31])
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WALLET, EC_RECIPIENT_BAD_LENGTH)
 
 
 def test_sign_psbt_deposit_not_p2tr(client: RaggerClient) -> None:
@@ -189,9 +214,7 @@ def test_sign_psbt_deposit_not_p2tr(client: RaggerClient) -> None:
     psbt = make_deposit_psbt(deposit_script=bytes.fromhex(
         "0014") + bytes.fromhex("1f3a9c1e2b7d4806a1c3e5f7092b4d6f8a0c2e4f"))
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WALLET, EC_OUTPUT_NOT_P2TR)
 
 
 def test_sign_psbt_deposit_wpkh(navigator: Navigator, firmware: Firmware, client: RaggerClient, test_name: str) -> None:
@@ -216,9 +239,7 @@ def test_sign_psbt_deposit_wpkh_change_without_derivation(client: RaggerClient) 
     psbt = make_wpkh_deposit_psbt()
     psbt.outputs[1].hd_keypaths = {}
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WPKH_WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WPKH_WALLET, EC_EXTRA_EXTERNAL_OUTPUT)
 
 
 def test_sign_psbt_deposit_wpkh_change_on_receive_path(client: RaggerClient) -> None:
@@ -229,9 +250,7 @@ def test_sign_psbt_deposit_wpkh_change_on_receive_path(client: RaggerClient) -> 
     psbt.outputs[1].hd_keypaths = {
         receive_pubkey: KeyOriginInfo(WPKH_FINGERPRINT, WPKH_ACCOUNT_PATH + [0, 1])}
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WPKH_WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WPKH_WALLET, EC_DERIVED_OUTPUT_NOT_CHANGE)
 
 
 def test_sign_psbt_deposit_wpkh_missing_non_witness_utxo(client: RaggerClient) -> None:
@@ -250,9 +269,7 @@ def test_sign_psbt_deposit_wpkh_external_input(client: RaggerClient) -> None:
     psbt = make_wpkh_deposit_psbt()
     psbt.inputs[0].hd_keypaths = {}
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WPKH_WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WPKH_WALLET, EC_EXTERNAL_INPUT)
 
 
 @pytest.mark.parametrize("hashi_key", [
@@ -266,9 +283,7 @@ def test_sign_psbt_deposit_wpkh_unknown_hashi_key(client: RaggerClient, hashi_ke
     del psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY]
     psbt.outputs[0].unknown[hashi_key] = WPKH_SUI_RECIPIENT
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WPKH_WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WPKH_WALLET, EC_UNKNOWN_HASHI_KEY)
 
 
 @pytest.mark.parametrize("hashi_key", [
@@ -280,27 +295,21 @@ def test_sign_psbt_deposit_wpkh_second_hashi_key(client: RaggerClient, hashi_key
     psbt = make_wpkh_deposit_psbt()
     psbt.outputs[0].unknown[hashi_key] = WPKH_SUI_RECIPIENT
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WPKH_WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WPKH_WALLET, EC_KEY_MISPLACED)
 
 
 def test_sign_psbt_deposit_wpkh_hashi_key_on_change(client: RaggerClient) -> None:
     psbt = make_wpkh_deposit_psbt()
     psbt.outputs[1].unknown[HASHI_SUI_RECIPIENT_KEY] = WPKH_SUI_RECIPIENT
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WPKH_WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WPKH_WALLET, EC_KEY_MISPLACED)
 
 
 def test_sign_psbt_deposit_wpkh_zero_sui_recipient(client: RaggerClient) -> None:
     psbt = make_wpkh_deposit_psbt()
     psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY] = bytes(32)
 
-    with pytest.raises(ExceptionRAPDU) as e:
-        client.sign_psbt(psbt, WPKH_WALLET, None)
-    assert e.value.status == SW_INCORRECT_DATA
+    assert_refused(client, psbt, WPKH_WALLET, EC_RECIPIENT_ALL_ZERO)
 
 
 # Deposit output and Sui recipient of a deposit built by the Hashi frontend on signet
@@ -330,3 +339,144 @@ def test_sign_psbt_deposit_hashi_frontend(navigator: Navigator, firmware: Firmwa
 
     assert len(sign_results) == 1
     assert sign_results[0][0] == 0
+
+
+def test_sign_psbt_deposit_no_change(navigator: Navigator, firmware: Firmware, client: RaggerClient, test_name: str) -> None:
+    # the deposit spends the whole input, minus the fees
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs = [psbt.outputs[0]]
+    psbt.outputs[0].amount = WPKH_INPUT_AMOUNT - FEE
+
+    sign_results = client.sign_psbt(psbt, WPKH_WALLET, None,
+                                    navigator=navigator,
+                                    instructions=sign_psbt_instruction_approve(
+                                        firmware),
+                                    testname=test_name)
+
+    assert len(sign_results) == 1
+    assert sign_results[0][0] == 0
+
+
+def test_sign_psbt_deposit_user_rejection(navigator: Navigator, firmware: Firmware, client: RaggerClient) -> None:
+    psbt = make_wpkh_deposit_psbt()
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None,
+                         navigator=navigator,
+                         instructions=sign_psbt_instruction_reject(firmware, save_screenshot=False))
+    assert e.value.status == SW_DENY
+
+
+def test_sign_psbt_deposit_wrong_recipient(client: RaggerClient) -> None:
+    # the output pays the deposit address of another Sui address than the recipient field
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].script = deposit_script_pubkey_testnet(bytes([0x22] * 32))
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_ADDRESS_MISMATCH)
+
+
+def test_sign_psbt_deposit_swapped_key_order(client: RaggerClient) -> None:
+    # an address that looks valid but that the bridge cannot spend
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].script = deposit_script_pubkey(
+        TESTNET_MPC_MASTER_KEY, TESTNET_GUARDIAN_KEY, WPKH_SUI_RECIPIENT, swap_key_order=True)
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_ADDRESS_MISMATCH)
+
+
+def test_sign_psbt_deposit_other_network_keys(client: RaggerClient) -> None:
+    master, guardian = synthetic_keypair_sec1_xonly(b"other network")
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].script = deposit_script_pubkey(master, guardian, WPKH_SUI_RECIPIENT)
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_ADDRESS_MISMATCH)
+
+
+def test_sign_psbt_deposit_arbitrary_taproot_output(client: RaggerClient) -> None:
+    # a P2TR output that is not derived from the recipient at all
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].script = bytes.fromhex("5120") + bytes.fromhex(
+        "87b40f2196ee01cdf1aeedda82c2696cd656254a130f8ab4a9744d5468cdd705")
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_ADDRESS_MISMATCH)
+
+
+def test_sign_psbt_deposit_op_return_memo(client: RaggerClient) -> None:
+    # a second external output carrying a memo
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[1].script = bytes.fromhex("6a03") + b"memo"
+    psbt.outputs[1].hd_keypaths = {}
+    psbt.outputs[1].amount = 0
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_EXTRA_OP_RETURN_OUTPUT)
+
+
+def test_sign_psbt_deposit_self_send_is_not_a_deposit(client: RaggerClient) -> None:
+    # all outputs belong to the wallet: nothing is deposited
+    psbt = make_wpkh_deposit_psbt()
+    account = BIP32.from_xpub(WPKH_XPUB)
+    pubkey = account.get_pubkey_from_path("m/1/1")
+    del psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY]
+    psbt.outputs[0].script = bytes.fromhex("0014") + hash160(pubkey)
+    psbt.outputs[0].hd_keypaths = {
+        pubkey: KeyOriginInfo(WPKH_FINGERPRINT, WPKH_ACCOUNT_PATH + [1, 1])}
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_NOT_A_DEPOSIT)
+
+
+def test_sign_psbt_deposit_below_minimum(client: RaggerClient) -> None:
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[0].amount = DEPOSIT_MINIMUM - 1
+    psbt.outputs[1].amount = WPKH_INPUT_AMOUNT - DEPOSIT_MINIMUM + 1 - FEE
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_BELOW_MINIMUM)
+
+
+def test_sign_psbt_deposit_at_minimum(navigator: Navigator, firmware: Firmware, client: RaggerClient) -> None:
+    # exactly the minimum is accepted: the fixture deposits it already, this pins the boundary
+    psbt = make_wpkh_deposit_psbt()
+    assert psbt.outputs[0].amount == DEPOSIT_MINIMUM
+
+    sign_results = client.sign_psbt(psbt, WPKH_WALLET, None,
+                                    navigator=navigator,
+                                    instructions=sign_psbt_instruction_approve(
+                                        firmware, save_screenshot=False))
+
+    assert len(sign_results) == 1
+
+
+MAINNET_ACCOUNT_PATH = [84 + 0x80000000, 0 + 0x80000000, 0 + 0x80000000]
+
+
+def mainnet_wpkh_deposit(client: RaggerClient, deposit_script: bytes):
+    """The mainnet native SegWit account of the device, and a deposit PSBT paying deposit_script
+    from it."""
+    fingerprint = client.get_master_fingerprint()
+    xpub = client.get_extended_pubkey("m/84'/0'/0'")
+    wallet = WalletPolicy("", "wpkh(@0/**)", [f"[{fingerprint.hex()}/84'/0'/0']{xpub}"])
+    psbt = make_wpkh_deposit_psbt(xpub, fingerprint, MAINNET_ACCOUNT_PATH, deposit_script)
+    return wallet, psbt
+
+
+def test_mainnet_deposit(navigator: Navigator, firmware: Firmware, client: RaggerClient,
+                         bitcoin_network: str) -> None:
+    # the mainnet app pays the deposit address derived from the mainnet keys
+    if bitcoin_network != "main":
+        pytest.skip("only meaningful with a mainnet build (--network main)")
+    wallet, psbt = mainnet_wpkh_deposit(client, deposit_script_pubkey_mainnet(WPKH_SUI_RECIPIENT))
+
+    sign_results = client.sign_psbt(psbt, wallet, None,
+                                    navigator=navigator,
+                                    instructions=sign_psbt_instruction_approve(
+                                        firmware, save_screenshot=False))
+
+    assert len(sign_results) == 1
+
+
+def test_mainnet_deposit_to_testnet_address(client: RaggerClient, bitcoin_network: str) -> None:
+    # the address derived from the testnet keys is not a mainnet deposit address
+    if bitcoin_network != "main":
+        pytest.skip("only meaningful with a mainnet build (--network main)")
+    wallet, psbt = mainnet_wpkh_deposit(client, deposit_script_pubkey_testnet(WPKH_SUI_RECIPIENT))
+
+    assert_refused(client, psbt, wallet, EC_ADDRESS_MISMATCH)

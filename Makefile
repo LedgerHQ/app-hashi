@@ -46,10 +46,12 @@ APP_DEVELOPER = "FooCorp"
 ifeq ($(COIN),btcext_boilerplate)
 APPNAME = "Hashi"
 BITCOIN_NETWORK = mainnet
+DEFINES += HASHI_NETWORK_MAINNET
 
 else ifeq ($(COIN),btcext_boilerplate_testnet)
 APPNAME = "Hashi Test"
 BITCOIN_NETWORK = testnet
+DEFINES += HASHI_NETWORK_TESTNET
 
 else ifeq ($(filter clean,$(MAKECMDGOALS)),)
 $(error Unsupported COIN - use $(VARIANT_VALUES))
