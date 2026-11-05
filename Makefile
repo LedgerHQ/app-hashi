@@ -40,8 +40,7 @@ endif
 # Enable stack protector
 ENABLE_STACK_PROTECTOR = 1
 
-APP_DESCRIPTION = "This app enables signing\nFoo transactions\nfor all you Fools."
-APP_DEVELOPER = "FooCorp"
+APP_DESCRIPTION = "This app enables BTC deposits to Hashi, credited as hBTC on Sui."
 
 ifeq ($(COIN),btcext_boilerplate)
 APPNAME = "Hashi"
