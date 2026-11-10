@@ -305,6 +305,17 @@ def test_sign_psbt_deposit_wpkh_hashi_key_on_change(client: RaggerClient) -> Non
     assert_refused(client, psbt, WPKH_WALLET, EC_KEY_MISPLACED)
 
 
+def test_sign_psbt_deposit_wpkh_two_deposit_outputs(client: RaggerClient) -> None:
+    # two external outputs, each paying a valid deposit address with its Sui recipient key
+    psbt = make_wpkh_deposit_psbt()
+    second_recipient = bytes([0x22] * 32)
+    psbt.outputs[1].script = deposit_script_pubkey_testnet(second_recipient)
+    psbt.outputs[1].hd_keypaths = {}
+    psbt.outputs[1].unknown[HASHI_SUI_RECIPIENT_KEY] = second_recipient
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_KEY_MISPLACED)
+
+
 def test_sign_psbt_deposit_wpkh_zero_sui_recipient(client: RaggerClient) -> None:
     psbt = make_wpkh_deposit_psbt()
     psbt.outputs[0].unknown[HASHI_SUI_RECIPIENT_KEY] = bytes(32)
