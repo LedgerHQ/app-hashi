@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Display of the Sui recipient and the deposit amount for a Hashi deposit output
 - Unit tests for the deposit address derivation
 
+### Changed
+
+- Update of the Bitcoin base app to the latest `baseapp` branch
+
+### Removed
+
+- The demo custom APDU (INS 128) inherited from the template
+
 ## [0.1.3] - 2026-09-16
 
 ### Changed
