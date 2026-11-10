@@ -1,16 +1,15 @@
 # Technical Specification
 
-> **Warning**
-This documentation is a template and shall be updated with your own APDUs, if you added any, and with the special types of transactions that the app can recognize and sign.
-
 ## About
 
-This documentation describes the APDU messages interface to communicate with the Boilerplate application, and the custom types of transactions that this apps can support with clear signing.
+This documentation describes the Hashi application: the transactions it signs (BTC deposits to the
+Hashi bridge, credited as hBTC on Sui) and how it refuses every other transaction.
 
 ## APDUs
 
-If your application adds any APDUs, document them here in the [same format described for app-boilerplate](https://github.com/LedgerHQ/app-boilerplate/blob/master/APP_SPECIFICATION.md).
-Otherwise, delete this section and the Status Words section.
+The app adds no APDU. It answers the commands of the Bitcoin base application (CLA `0xE1`), and
+signs with the base app's `SIGN_PSBT` command. A refused deposit returns the status word and the
+error codes listed under [Error codes](#error-codes).
 
 ## Transaction Types
 
@@ -37,7 +36,8 @@ Sui address. Every other transaction is refused (there is no blind signing and n
 #### Non-deposit transactions
 
 Refused with `EC_HASHI_NOT_A_DEPOSIT`: a transaction with no external output, or whose external
-output carries no Hashi recipient key (for instance a plain payment or a self-send).
+output carries no Hashi recipient key (for instance a plain payment or a self-send). A deposit whose
+recipient field is missing cannot be told apart from a plain payment, so it gets this code too.
 
 #### Deposit address
 
@@ -127,6 +127,8 @@ unit tests and by `tests/test_hashi_address.py`.
 ### Open points
 
 - Whether a Move package upgrade can change the invariants that keep `P` and `G_btc` constant is not established.
-- The pinned minimum can lag the bridge minimum (see above). On testnet the bridge minimum is
-  already 100000000 satoshis (testnet object read above), so a signet deposit between the pinned
-  floor and that value is signed but not credited.
+- The pinned minimum can lag the bridge minimum (see above). On mainnet the `config` entry
+  `bitcoin_deposit_minimum` is 30000 satoshis (mainnet object above, version 1079854327, read on
+  2026-11-10), equal to the pinned floor. On testnet the bridge minimum is already 100000000
+  satoshis (testnet object read above), so a signet deposit between the pinned floor and that value
+  is signed but not credited.
