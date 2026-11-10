@@ -66,42 +66,6 @@ static void output_keys_callback(dispatcher_context_t *dc,
 static uint64_t deposit_amount;
 static uint8_t sui_recipient[SUI_ADDRESS_LEN];
 
-// define a custom INS code
-// use values >= 128 to avoid future conflicts with the APDUs of the base app
-#define INS_CUSTOM_XOR 128
-
-/**
- * @brief Custom APDU handler that computes the XOR of input data.
- *
- * This function can be implemented by derived applications in order to
- * handle custom APDU commands
- *
- * Applications with no custom APDU should remove this function.
- *
- * @param dc Dispatcher context.
- * @param cmd APDU command structure.
- * @return true if the command is handled, false otherwise.
- *         If true is returned, either an error or a success response must be sent before returning.
- *         Otherwise, false should be returned without sending any response, and the base app will
- *         process the APDU as usual.
- */
-bool custom_apdu_handler(dispatcher_context_t *dc, const command_t *cmd) {
-    if (cmd->cla != CLA_APP) {
-        return false;
-    }
-    if (cmd->ins == INS_CUSTOM_XOR) {
-        uint8_t result = 0;
-        for (int i = 0; i < cmd->lc; i++) {
-            result ^= cmd->data[i];
-        }
-
-        SEND_RESPONSE(dc, &result, 1, SW_OK);
-        return true;
-    }
-
-    return false;
-}
-
 // Refuses the transaction with the error code, and returns false.
 static bool refuse(dispatcher_context_t *dc, uint16_t error_code) {
     SEND_SW_EC(dc, SW_INCORRECT_DATA, error_code);
