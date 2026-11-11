@@ -66,7 +66,8 @@ $ pytest --device=flex
 
 The tests of the mainnet app need `--network main`.
 
-The unit tests of the address derivation are in [unit-tests/](./unit-tests/):
+The unit tests of the address derivation, and of the refusals no PSBT can trigger (0x800E and
+0x800F), are in [unit-tests/](./unit-tests/):
 
 ```
 $ BOLOS_SDK=<path to the SDK> bash unit-tests/run_unit_tests.sh

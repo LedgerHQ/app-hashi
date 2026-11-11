@@ -49,7 +49,8 @@ EC_KEY_MISPLACED = 0x8009
 EC_RECIPIENT_ALL_ZERO = 0x800A
 EC_BELOW_MINIMUM = 0x800B
 EC_ADDRESS_MISMATCH = 0x800D
-EC_DERIVATION_FAILED = 0x800E
+# 0x800E (derivation failed) and 0x800F (output unreadable) need an SDK error or a host that
+# misbehaves: no PSBT reaches them, and unit-tests/test_hashi_validate.c covers them instead.
 
 DEPOSIT_MINIMUM = 30000
 

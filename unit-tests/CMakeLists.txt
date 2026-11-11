@@ -180,4 +180,14 @@ foreach(network TESTNET MAINNET)
                  ../src/hashi_hkdf.c ../src/hashi_config.c)
   add_hashi_test(test_hashi_config_${suffix} test_hashi_config.c HASHI_NETWORK_${network}
                  ../src/hashi_config.c)
+  # the refusal paths of src/main.c, with the host requests and the derivation stubbed
+  add_hashi_test(test_hashi_validate_${suffix} test_hashi_validate.c HASHI_NETWORK_${network}
+                 ../src/hashi_config.c)
+  # The base app headers main.c includes resolve "display.h" to the base app's ui/display.h, as in
+  # the app build: it comes before ../src. main.c's own "display.h" still resolves next to main.c.
+  target_include_directories(test_hashi_validate_${suffix} BEFORE PRIVATE
+    ${BASE_APP}/src/ui
+    ${BASE_APP}/src/musig
+    ${BASE_APP}/src/handler/sign_psbt
+  )
 endforeach()
