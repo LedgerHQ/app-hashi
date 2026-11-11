@@ -43,7 +43,9 @@ bool display_transaction(dispatcher_context_t *dc,
                          const uint8_t sui_recipient[static SUI_ADDRESS_LEN],
                          uint64_t fee) {
     format_sats_amount(COIN_COINID_SHORT, amount, amount_str);
-    // hBTC is credited 1:1 against the deposited BTC, with the same 8 decimals
+    // hBTC is credited 1:1 against the deposited BTC, with the same 8 decimals: the bridge mints
+    // exactly the deposited amount and takes no deposit fee (MystenLabs/hashi,
+    // packages/hashi/sources/btc/deposit.move and design/docs/fees.mdx)
     format_sats_amount("hBTC", amount, hbtc_str);
     format_sui_address(sui_recipient, sui_recipient_str);
     format_sats_amount(COIN_COINID_SHORT, fee, fee_str);

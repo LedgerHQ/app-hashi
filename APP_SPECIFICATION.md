@@ -95,6 +95,12 @@ Title "Review transaction to deposit to Hashi", then "Amount" (BTC), "To" (full 
 and 64 hex characters), "hBTC received" (same amount, 1:1, 8 decimals) and "Fees". Change outputs
 are not shown.
 
+The 1:1 amount follows the bridge: at `MystenLabs/hashi@30dd3bbb6f6489bf553496e651c567651258cb62`,
+`packages/hashi/sources/btc/deposit.move` mints exactly the deposited amount (line 249) after
+checking only the minimum (line 97), and `design/docs/fees.mdx` states that deposits are free. A
+deposit fee added to the bridge would make this screen wrong, so these files are rechecked when the
+pinned keys are.
+
 ### Cryptography
 
 HMAC-SHA3-256 and HKDF-SHA3-256 are implemented in the app (`src/hashi_hkdf.c`, RFC 2104 with a
