@@ -15,8 +15,8 @@
 #define EC_HASHI_EXTRA_EXTERNAL_OUTPUT 0x8005
 // the deposit output is not a P2TR output
 #define EC_HASHI_OUTPUT_NOT_P2TR 0x8006
-// the recipient value is not 32 bytes long. A PSBT with no recipient field cannot be told apart from
-// a plain payment, so it is refused with EC_HASHI_NOT_A_DEPOSIT.
+// the recipient value is not 32 bytes long. A PSBT with no recipient field cannot be told apart
+// from a plain payment, so it is refused with EC_HASHI_NOT_A_DEPOSIT.
 #define EC_HASHI_RECIPIENT_BAD_LENGTH 0x8007
 // a Hashi key with another subtype or with key data
 #define EC_HASHI_UNKNOWN_HASHI_KEY 0x8008
