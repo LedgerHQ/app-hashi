@@ -27,11 +27,11 @@ APPVERSION = "$(APPVERSION_M).$(APPVERSION_N).$(APPVERSION_P)"
 
 # Setting to allow building variant applications
 VARIANT_PARAM = COIN
-VARIANT_VALUES = btcext_boilerplate btcext_boilerplate_testnet
+VARIANT_VALUES = hashi hashi_testnet
 
 # simplify for tests
 ifndef COIN
-COIN = btcext_boilerplate_testnet
+COIN = hashi_testnet
 endif
 
 # Enabling DEBUG flag will enable PRINTF and disable optimizations
@@ -42,12 +42,12 @@ ENABLE_STACK_PROTECTOR = 1
 
 APP_DESCRIPTION = "This app enables BTC deposits to Hashi, credited as hBTC on Sui."
 
-ifeq ($(COIN),btcext_boilerplate)
+ifeq ($(COIN),hashi)
 APPNAME = "Hashi"
 BITCOIN_NETWORK = mainnet
 DEFINES += HASHI_NETWORK_MAINNET
 
-else ifeq ($(COIN),btcext_boilerplate_testnet)
+else ifeq ($(COIN),hashi_testnet)
 APPNAME = "Hashi Test"
 BITCOIN_NETWORK = testnet
 DEFINES += HASHI_NETWORK_TESTNET

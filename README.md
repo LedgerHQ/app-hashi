@@ -25,8 +25,8 @@ in [APP_SPECIFICATION.md](./APP_SPECIFICATION.md).
 
 The `COIN` variable of the Makefile selects the network, and with it the pinned bridge keys:
 
-- `COIN=btcext_boilerplate`: Bitcoin mainnet, app name "Hashi";
-- `COIN=btcext_boilerplate_testnet` (default): Bitcoin signet, app name "Hashi Test".
+- `COIN=hashi`: Bitcoin mainnet, app name "Hashi";
+- `COIN=hashi_testnet` (default): Bitcoin signet, app name "Hashi Test".
 
 ## Code layout
 
