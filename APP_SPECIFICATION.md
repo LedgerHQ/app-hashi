@@ -27,8 +27,15 @@ Sui address. Every other transaction is refused (there is no blind signing and n
   the 32-byte Sui recipient. The recipient must not be all zeros.
 - The deposit output pays the deposit address of the recipient, recomputed by the app (below).
   `PSBT_OUT_TAP_INTERNAL_KEY` and `PSBT_OUT_TAP_TREE` are never read or trusted.
-- Exactly one Hashi key exists in the whole PSBT, on the deposit output. A Hashi key with another
-  subtype or with key data, a second Hashi key, or a Hashi key on a change output is refused.
+- Exactly one Hashi key exists across the output maps, on the deposit output. A Hashi key with
+  another subtype or with key data, a second Hashi key, or a Hashi key on a change output is
+  refused.
+- The global map and the input maps are not searched for Hashi keys. The app reads the recipient
+  only from the deposit output's map. A Hashi key placed elsewhere is never read: it cannot change
+  what is displayed or signed, so it is ignored like any other unknown proprietary key (BIP-174).
+  The field is defined by this integration: the Hashi SDK derives the deposit address but builds no
+  PSBT, and the host sets the field on the deposit output only. No other proprietary field is
+  defined.
 - The amount is at least the minimum of the network: 30000 satoshis on mainnet, 100000000 satoshis
   (1 BTC) on testnet, which pays to Bitcoin signet. Each floor is the bridge minimum of its
   deployment when the app was released (see [Open points](#open-points)). It is pinned in the app:
