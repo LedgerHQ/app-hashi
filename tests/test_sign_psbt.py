@@ -423,6 +423,30 @@ def test_sign_psbt_deposit_op_return_memo(client: RaggerClient) -> None:
     assert_refused(client, psbt, WPKH_WALLET, EC_EXTRA_OP_RETURN_OUTPUT)
 
 
+def test_sign_psbt_deposit_max_op_return(client: RaggerClient) -> None:
+    # the longest output script the base app accepts (83 bytes) is read whole and classified
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[1].script = bytes.fromhex("6a4c50") + bytes([0x42] * 80)
+    psbt.outputs[1].hd_keypaths = {}
+    psbt.outputs[1].amount = 0
+
+    assert_refused(client, psbt, WPKH_WALLET, EC_EXTRA_OP_RETURN_OUTPUT)
+
+
+def test_sign_psbt_deposit_long_op_return(client: RaggerClient) -> None:
+    # the base app refuses an output script longer than 83 bytes before the Hashi checks run:
+    # the status word comes with no Hashi error code
+    psbt = make_wpkh_deposit_psbt()
+    psbt.outputs[1].script = bytes.fromhex("6a4c51") + bytes([0x42] * 81)
+    psbt.outputs[1].hd_keypaths = {}
+    psbt.outputs[1].amount = 0
+
+    with pytest.raises(ExceptionRAPDU) as e:
+        client.sign_psbt(psbt, WPKH_WALLET, None)
+    assert e.value.status == SW_INCORRECT_DATA
+    assert e.value.data == b""
+
+
 def test_sign_psbt_deposit_self_send_is_not_a_deposit(client: RaggerClient) -> None:
     # all outputs belong to the wallet: nothing is deposited
     psbt = make_wpkh_deposit_psbt()

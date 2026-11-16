@@ -9,6 +9,7 @@
 #include "../bitcoin_app_base/src/handler/sign_psbt.h"
 #include "../bitcoin_app_base/src/handler/sign_psbt/sign_input.h"
 #include "../bitcoin_app_base/src/handler/sign_psbt/txhashes.h"
+#include "../bitcoin_app_base/src/constants.h"
 #include "../bitcoin_app_base/src/crypto.h"
 
 #include "display.h"
@@ -27,8 +28,6 @@ static const uint8_t PSBT_OUT_HASHI_SUI_RECIPIENT[] = {0xfc, 0x05, 'h', 'a', 's'
 #define P2TR_SCRIPTPUBKEY_LEN (2 + P2TR_PROGRAM_LEN)
 #define OP_1_OPCODE           0x51
 #define OP_RETURN_OPCODE      0x6a
-// longest OP_RETURN script a standard transaction carries
-#define MAX_OP_RETURN_SCRIPT_LEN 83
 
 // What the keys of one output map say about the output
 typedef struct {
@@ -80,9 +79,10 @@ static uint16_t classify_extra_output(dispatcher_context_t *dc,
     if (has_bip32_derivation) {
         return EC_HASHI_DERIVED_OUTPUT_NOT_CHANGE;
     }
-    // A script longer than the buffer cannot be read: it is classified as any other output
+    // The base app refuses every output script longer than MAX_OUTPUT_SCRIPTPUBKEY_LEN (83 bytes,
+    // the longest standard OP_RETURN script) before it calls this hook, so the whole script fits
     merkleized_map_commitment_t output_map;
-    uint8_t script[MAX_OP_RETURN_SCRIPT_LEN];
+    uint8_t script[MAX_OUTPUT_SCRIPTPUBKEY_LEN];
     if (0 <= call_get_merkleized_map(dc,
                                      st->outputs_root,
                                      st->n_outputs,

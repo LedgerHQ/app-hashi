@@ -70,7 +70,9 @@ address derivation, address comparison.
 A refusal is `SW_INCORRECT_DATA` (`0x6A80`) with a 2-byte big-endian error code in the response
 data. The codes start at `0x8000`, clear of the base app's codes; they must be re-checked if a
 future base app version uses that range. The missing non-witness UTXO case keeps the base app's
-status word `0x6A82`.
+status word `0x6A82`. An output script longer than 83 bytes (the longest standard OP_RETURN
+script) is refused by the base app before the Hashi checks run, with `SW_INCORRECT_DATA` and no
+error code: every script the Hashi checks see fits in the 83 bytes they read.
 
 | Code | Name | Trigger |
 |---|---|---|
