@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Hashi deposit verification: the app recomputes the deposit address from the Sui recipient and the pinned Hashi keys, and refuses a deposit that does not match
 - Display of the Sui recipient and the deposit amount for a Hashi deposit output
+- Minimum deposit of each network: 30000 satoshis on mainnet, 1 BTC on testnet
 - Unit tests for the deposit address derivation, and for the refusals of an unreadable output and of a failed derivation
 
 ### Changed

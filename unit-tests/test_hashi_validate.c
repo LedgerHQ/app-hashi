@@ -7,6 +7,8 @@
  *   only a host that misbehaves on a later request can trigger it.
  * - EC_HASHI_DERIVATION_FAILED (0x800E): the SDK fails while the deposit address is recomputed.
  *
+ * It also pins the minimum deposit of the network the test is built for.
+ *
  * The host requests are replaced by a fake PSBT held in memory, and the address derivation by a
  * stub that can be told to fail. The rest of validate_transaction is the real code.
  */
@@ -61,8 +63,15 @@ static const uint8_t PROGRAM[P2TR_PROGRAM_LEN] = {
     0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01};
 
 static uint8_t deposit_script[P2TR_SCRIPTPUBKEY_LEN];
-// 100,000 sats, little-endian
-static const uint8_t DEPOSIT_AMOUNT_LE[8] = {0xa0, 0x86, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00};
+// 1 BTC, above the minimum of both networks
+#define DEPOSIT_AMOUNT 100000000ULL
+static uint8_t deposit_amount_le[8];
+
+static void set_amount(uint64_t amount) {
+    for (size_t i = 0; i < sizeof(deposit_amount_le); i++) {
+        deposit_amount_le[i] = (uint8_t) (amount >> (8 * i));
+    }
+}
 
 /* Stubs of the host requests and of the address derivation */
 
@@ -176,10 +185,11 @@ static int setup_valid_deposit(void **state) {
     deposit_script[0] = OP_1_OPCODE;
     deposit_script[1] = P2TR_PROGRAM_LEN;
     memcpy(deposit_script + 2, PROGRAM, sizeof(PROGRAM));
+    set_amount(DEPOSIT_AMOUNT);
 
     fake_outputs[0] = (fake_output_t) {
         .entries = {{KEY_SCRIPT, sizeof(KEY_SCRIPT), deposit_script, sizeof(deposit_script)},
-                    {KEY_AMOUNT, sizeof(KEY_AMOUNT), DEPOSIT_AMOUNT_LE, sizeof(DEPOSIT_AMOUNT_LE)},
+                    {KEY_AMOUNT, sizeof(KEY_AMOUNT), deposit_amount_le, sizeof(deposit_amount_le)},
                     {PSBT_OUT_HASHI_SUI_RECIPIENT,
                      sizeof(PSBT_OUT_HASHI_SUI_RECIPIENT),
                      RECIPIENT,
@@ -219,7 +229,7 @@ static void test_valid_deposit_is_accepted(void **state) {
     (void) state;
     assert_true(validate_transaction(&dc, &st, internal_inputs, internal_outputs));
     assert_int_equal(sent_sw, 0);
-    assert_int_equal(deposit_amount, 100000);
+    assert_int_equal(deposit_amount, DEPOSIT_AMOUNT);
     assert_memory_equal(sui_recipient, RECIPIENT, sizeof(RECIPIENT));
 }
 
@@ -274,6 +284,20 @@ static void test_other_program_is_a_mismatch(void **state) {
     assert_refused_with(EC_HASHI_ADDRESS_MISMATCH);
 }
 
+static void test_deposit_at_minimum_is_accepted(void **state) {
+    (void) state;
+    set_amount(HASHI_DEPOSIT_MINIMUM_SATS);
+    assert_true(validate_transaction(&dc, &st, internal_inputs, internal_outputs));
+    assert_int_equal(deposit_amount, HASHI_DEPOSIT_MINIMUM_SATS);
+}
+
+static void test_deposit_below_minimum_is_refused(void **state) {
+    (void) state;
+    set_amount(HASHI_DEPOSIT_MINIMUM_SATS - 1);
+    assert_false(validate_transaction(&dc, &st, internal_inputs, internal_outputs));
+    assert_refused_with(EC_HASHI_BELOW_MINIMUM);
+}
+
 int main(void) {
     const struct CMUnitTest tests[] = {
         cmocka_unit_test_setup(test_valid_deposit_is_accepted, setup_valid_deposit),
@@ -285,6 +309,8 @@ int main(void) {
         cmocka_unit_test_setup(test_derivation_failure, setup_valid_deposit),
         cmocka_unit_test_setup(test_refused_deposit_is_not_displayed, setup_valid_deposit),
         cmocka_unit_test_setup(test_other_program_is_a_mismatch, setup_valid_deposit),
+        cmocka_unit_test_setup(test_deposit_at_minimum_is_accepted, setup_valid_deposit),
+        cmocka_unit_test_setup(test_deposit_below_minimum_is_refused, setup_valid_deposit),
     };
     return cmocka_run_group_tests(tests, NULL, NULL);
 }

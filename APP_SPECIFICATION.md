@@ -29,9 +29,12 @@ Sui address. Every other transaction is refused (there is no blind signing and n
   `PSBT_OUT_TAP_INTERNAL_KEY` and `PSBT_OUT_TAP_TREE` are never read or trusted.
 - Exactly one Hashi key exists in the whole PSBT, on the deposit output. A Hashi key with another
   subtype or with key data, a second Hashi key, or a Hashi key on a change output is refused.
-- The amount is at least 30000 satoshis. This floor is pinned in the app: the bridge can raise its
-  own minimum on-chain without the device knowing, so a governance increase above the floor would
-  let a deposit below the bridge minimum through. This limitation is accepted.
+- The amount is at least the minimum of the network: 30000 satoshis on mainnet, 100000000 satoshis
+  (1 BTC) on testnet, which pays to Bitcoin signet. Each floor is the bridge minimum of its
+  deployment when the app was released (see [Open points](#open-points)). It is pinned in the app:
+  the bridge can raise its own minimum on-chain without the device knowing, so a governance
+  increase above the floor would let a deposit below the bridge minimum through. This limitation is
+  accepted.
 
 #### Non-deposit transactions
 
@@ -86,7 +89,7 @@ error code: every script the Hashi checks see fits in the 83 bytes they read.
 | 0x8008 | `EC_HASHI_UNKNOWN_HASHI_KEY` | a Hashi key with another subtype or with key data |
 | 0x8009 | `EC_HASHI_KEY_MISPLACED` | a Hashi key on a non-deposit output, or more than one |
 | 0x800A | `EC_HASHI_RECIPIENT_ALL_ZERO` | the recipient is the all-zero address |
-| 0x800B | `EC_HASHI_BELOW_MINIMUM` | the amount is below 30000 satoshis |
+| 0x800B | `EC_HASHI_BELOW_MINIMUM` | the amount is below the network minimum (30000 satoshis on mainnet, 100000000 on testnet) |
 | 0x800D | `EC_HASHI_ADDRESS_MISMATCH` | the recomputed program differs from the output |
 | 0x800E | `EC_HASHI_DERIVATION_FAILED` | an SDK error while recomputing the address |
 | 0x800F | `EC_HASHI_OUTPUT_UNREADABLE` | the map or the amount of an output cannot be read |
@@ -135,8 +138,8 @@ unit tests and by `tests/test_hashi_address.py`.
 ### Open points
 
 - Whether a Move package upgrade can change the invariants that keep `P` and `G_btc` constant is not established.
-- The pinned minimum can lag the bridge minimum (see above). On mainnet the `config` entry
-  `bitcoin_deposit_minimum` is 30000 satoshis (mainnet object above, version 1079854327, read on
-  2026-11-10), equal to the pinned floor. On testnet the bridge minimum is already 100000000
-  satoshis (testnet object read above), so a signet deposit between the pinned floor and that value
-  is signed but not credited.
+- The pinned minimum can lag the bridge minimum (see above). The `config` entry
+  `bitcoin_deposit_minimum` is 30000 satoshis on mainnet (mainnet object above, version
+  1079854327, read on 2026-11-10) and 100000000 satoshis on testnet (testnet object above): each
+  equals the floor pinned for its network. A later increase on either network needs a new app
+  release to be enforced on the device.

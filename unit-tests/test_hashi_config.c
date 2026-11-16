@@ -48,7 +48,11 @@ static void test_mainnet_keys(void **state) {
 
 static void test_minimum_deposit(void **state) {
     (void) state;
+#ifdef HASHI_NETWORK_TESTNET
+    assert_true(HASHI_DEPOSIT_MINIMUM_SATS == 100000000ULL);
+#else
     assert_true(HASHI_DEPOSIT_MINIMUM_SATS == 30000ULL);
+#endif
 }
 
 int main(void) {

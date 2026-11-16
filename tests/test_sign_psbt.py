@@ -29,7 +29,7 @@ SUI_RECIPIENT = bytes.fromhex("5f3a9c1e2b7d4806a1c3e5f7092b4d6f8a0c2e4f6b8d0a1c3
 
 # P2TR output paying the deposit address of the recipient, external to the wallet policy
 DEPOSIT_SCRIPT = deposit_script_pubkey_testnet(SUI_RECIPIENT)
-DEPOSIT_AMOUNT = 100000
+DEPOSIT_AMOUNT = 100000000
 FEE = 500
 
 SW_INCORRECT_DATA = 0x6A80
@@ -52,7 +52,9 @@ EC_ADDRESS_MISMATCH = 0x800D
 # 0x800E (derivation failed) and 0x800F (output unreadable) need an SDK error or a host that
 # misbehaves: no PSBT reaches them, and unit-tests/test_hashi_validate.c covers them instead.
 
-DEPOSIT_MINIMUM = 30000
+# minimum deposit of each network, as in src/hashi_config.h
+DEPOSIT_MINIMUM = 100000000
+MAINNET_DEPOSIT_MINIMUM = 30000
 
 WALLET = WalletPolicy(
     "",
@@ -86,7 +88,9 @@ def make_deposit_psbt(sui_recipient: Optional[bytes] = SUI_RECIPIENT,
     if sui_recipient is not None:
         deposit_output.unknown[HASHI_SUI_RECIPIENT_KEY] = sui_recipient
 
-    change_output.amount = wallet_input.witness_utxo.nValue - DEPOSIT_AMOUNT - FEE
+    # the input pays the deposit, the fee and 0.1 BTC of change
+    wallet_input.witness_utxo.nValue = DEPOSIT_AMOUNT + FEE + 10000000
+    change_output.amount = 10000000
 
     psbt.inputs = [wallet_input]
     psbt.outputs = [deposit_output, change_output]
@@ -109,9 +113,9 @@ WPKH_WALLET = WalletPolicy(
     [f"[f5acc2fd/84'/1'/0']{WPKH_XPUB}"],
 )
 
-WPKH_INPUT_AMOUNT = 196457
-WPKH_DEPOSIT_AMOUNT = 30000
-WPKH_CHANGE_AMOUNT = 166151
+WPKH_INPUT_AMOUNT = 100196457
+WPKH_DEPOSIT_AMOUNT = DEPOSIT_MINIMUM
+WPKH_FEE = 306
 WPKH_SUI_RECIPIENT = bytes([0x11] * 32)
 WPKH_DEPOSIT_SCRIPT = deposit_script_pubkey_testnet(WPKH_SUI_RECIPIENT)
 
@@ -119,7 +123,8 @@ WPKH_DEPOSIT_SCRIPT = deposit_script_pubkey_testnet(WPKH_SUI_RECIPIENT)
 def make_wpkh_deposit_psbt(xpub: str = WPKH_XPUB,
                            fingerprint: bytes = WPKH_FINGERPRINT,
                            account_path: list = WPKH_ACCOUNT_PATH,
-                           deposit_script: bytes = WPKH_DEPOSIT_SCRIPT) -> PSBT:
+                           deposit_script: bytes = WPKH_DEPOSIT_SCRIPT,
+                           deposit_amount: int = WPKH_DEPOSIT_AMOUNT) -> PSBT:
     """
     Builds a PSBTv2 shaped like the one Ledger Wallet sends for a native SegWit account: one
     P2WPKH input (<account>/0/0) carrying both its witness and its non-witness UTXO, the
@@ -144,8 +149,8 @@ def make_wpkh_deposit_psbt(xpub: str = WPKH_XPUB,
     tx = CTransaction()
     tx.nVersion = 2
     tx.vin = [CTxIn(COutPoint(prev_tx.sha256, 1), nSequence=0xfffffffd)]
-    tx.vout = [CTxOut(WPKH_DEPOSIT_AMOUNT, deposit_script),
-               CTxOut(WPKH_CHANGE_AMOUNT, change_script)]
+    tx.vout = [CTxOut(deposit_amount, deposit_script),
+               CTxOut(WPKH_INPUT_AMOUNT - deposit_amount - WPKH_FEE, change_script)]
 
     psbt = PSBT(tx)
     psbt.inputs = [PartiallySignedInput(0)]
@@ -326,10 +331,12 @@ def test_sign_psbt_deposit_wpkh_zero_sui_recipient(client: RaggerClient) -> None
 
 # Deposit output and Sui recipient of a deposit built by the Hashi frontend on signet
 # (txid 24a7a014957e9f1a405e4a970cc7011903e2130d771277b644c2587d79a3e360), where the Sui recipient
-# 0xe164…297f has the deposit address tb1pmraa2txmcauv88fvxj6ev0wfemlyy3g0l2nkdtpf5df3npere30s7t0ntn
+# 0xe164…297f has the deposit address tb1pmraa2txmcauv88fvxj6ev0wfemlyy3g0l2nkdtpf5df3npere30s7t0ntn.
+# That deposit was 50000 sats, below the testnet minimum the app now enforces: the address does not
+# depend on the amount, so the test deposits the minimum to it.
 HASHI_FRONTEND_DEPOSIT_SCRIPT = bytes.fromhex("5120") + bytes.fromhex(
     "d8fbd52cdbc778c39d2c34b5963dc9cefe42450ffaa766ac29a353198723cc5f")
-HASHI_FRONTEND_DEPOSIT_AMOUNT = 50000
+HASHI_FRONTEND_DEPOSIT_AMOUNT = DEPOSIT_MINIMUM
 HASHI_FRONTEND_SUI_RECIPIENT = bytes.fromhex(
     "e164189245bd1459c2529e5867031681d87db03aaeeb705571c630b18769297f")
 
@@ -484,19 +491,22 @@ def test_sign_psbt_deposit_at_minimum(navigator: Navigator, firmware: Firmware, 
 MAINNET_ACCOUNT_PATH = [84 + 0x80000000, 0 + 0x80000000, 0 + 0x80000000]
 
 
-def mainnet_wpkh_deposit(client: RaggerClient, deposit_script: bytes):
-    """The mainnet native SegWit account of the device, and a deposit PSBT paying deposit_script
-    from it."""
+def mainnet_wpkh_deposit(client: RaggerClient, deposit_script: bytes,
+                         deposit_amount: int = MAINNET_DEPOSIT_MINIMUM):
+    """The mainnet native SegWit account of the device, and a deposit PSBT paying deposit_amount
+    to deposit_script from it."""
     fingerprint = client.get_master_fingerprint()
     xpub = client.get_extended_pubkey("m/84'/0'/0'")
     wallet = WalletPolicy("", "wpkh(@0/**)", [f"[{fingerprint.hex()}/84'/0'/0']{xpub}"])
-    psbt = make_wpkh_deposit_psbt(xpub, fingerprint, MAINNET_ACCOUNT_PATH, deposit_script)
+    psbt = make_wpkh_deposit_psbt(xpub, fingerprint, MAINNET_ACCOUNT_PATH, deposit_script,
+                                  deposit_amount)
     return wallet, psbt
 
 
 def test_mainnet_deposit(navigator: Navigator, firmware: Firmware, client: RaggerClient,
                          bitcoin_network: str) -> None:
-    # the mainnet app pays the deposit address derived from the mainnet keys
+    # the mainnet app pays the deposit address derived from the mainnet keys, from the mainnet
+    # minimum on
     if bitcoin_network != "main":
         pytest.skip("only meaningful with a mainnet build (--network main)")
     wallet, psbt = mainnet_wpkh_deposit(client, deposit_script_pubkey_mainnet(WPKH_SUI_RECIPIENT))
@@ -516,3 +526,12 @@ def test_mainnet_deposit_to_testnet_address(client: RaggerClient, bitcoin_networ
     wallet, psbt = mainnet_wpkh_deposit(client, deposit_script_pubkey_testnet(WPKH_SUI_RECIPIENT))
 
     assert_refused(client, psbt, wallet, EC_ADDRESS_MISMATCH)
+
+
+def test_mainnet_deposit_below_minimum(client: RaggerClient, bitcoin_network: str) -> None:
+    if bitcoin_network != "main":
+        pytest.skip("only meaningful with a mainnet build (--network main)")
+    wallet, psbt = mainnet_wpkh_deposit(client, deposit_script_pubkey_mainnet(WPKH_SUI_RECIPIENT),
+                                        MAINNET_DEPOSIT_MINIMUM - 1)
+
+    assert_refused(client, psbt, wallet, EC_BELOW_MINIMUM)
