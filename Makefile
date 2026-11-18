@@ -21,17 +21,17 @@
 
 # Application version
 APPVERSION_M = 0
-APPVERSION_N = 1
-APPVERSION_P = 3
+APPVERSION_N = 2
+APPVERSION_P = 0
 APPVERSION = "$(APPVERSION_M).$(APPVERSION_N).$(APPVERSION_P)"
 
 # Setting to allow building variant applications
 VARIANT_PARAM = COIN
-VARIANT_VALUES = btcext_boilerplate btcext_boilerplate_testnet
+VARIANT_VALUES = hashi hashi_testnet
 
 # simplify for tests
 ifndef COIN
-COIN = btcext_boilerplate_testnet
+COIN = hashi_testnet
 endif
 
 # Enabling DEBUG flag will enable PRINTF and disable optimizations
@@ -40,16 +40,17 @@ endif
 # Enable stack protector
 ENABLE_STACK_PROTECTOR = 1
 
-APP_DESCRIPTION = "This app enables signing\nFoo transactions\nfor all you Fools."
-APP_DEVELOPER = "FooCorp"
+APP_DESCRIPTION = "This app enables BTC deposits to Hashi, credited as hBTC on Sui."
 
-ifeq ($(COIN),btcext_boilerplate)
-APPNAME = "Btcext Boilerplate"
+ifeq ($(COIN),hashi)
+APPNAME = "Hashi"
 BITCOIN_NETWORK = mainnet
+DEFINES += HASHI_NETWORK_MAINNET
 
-else ifeq ($(COIN),btcext_boilerplate_testnet)
-APPNAME = "Btcext Boilerplate Testnet"
+else ifeq ($(COIN),hashi_testnet)
+APPNAME = "Hashi Test"
 BITCOIN_NETWORK = testnet
+DEFINES += HASHI_NETWORK_TESTNET
 
 else ifeq ($(filter clean,$(MAKECMDGOALS)),)
 $(error Unsupported COIN - use $(VARIANT_VALUES))
@@ -59,10 +60,10 @@ APP_SOURCE_PATH += bitcoin_app_base/src src
 
 # Application icons following guidelines:
 # https://developers.ledger.com/docs/embedded-app/design-requirements/#device-icon
-ICON_NANOX = icons/nanox_app_foo.gif
-ICON_NANOSP = icons/nanox_app_foo.gif
-ICON_STAX = icons/stax_app_foo.png
-ICON_FLEX = icons/flex_app_foo.png
-ICON_APEX_P = icons/apex_p_app_foo.png
+ICON_NANOX = icons/nanox_app_hashi.gif
+ICON_NANOSP = icons/nanox_app_hashi.gif
+ICON_STAX = icons/stax_app_hashi.png
+ICON_FLEX = icons/flex_app_hashi.png
+ICON_APEX_P = icons/apex_p_app_hashi.png
 
 include bitcoin_app_base/Makefile

@@ -2,6 +2,10 @@ name: Check that the submodule is up to date
 
 # This workflow ensures that the submodule is up to date with the 'baseapp' branch
 # of the https://github.com/LedgerHQ/app-bitcoin repository.
+#
+# Every value is read from the committed tree and from the canonical upstream URL written below.
+# Nothing from the checked-out .gitmodules is used to fetch, and no working-tree diff decides, so
+# a change to the submodule's URL, branch or ignore setting cannot make the check pass.
 
 on:
   workflow_dispatch:
@@ -21,7 +25,36 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Compare submodule with remote branch
+        shell: bash
         run: |
-          git submodule update --init --recursive
-          git submodule update --remote --recursive
-          git diff --exit-code || { echo "The submodule is not up to date"; exit 1; }
+          set -euo pipefail
+          upstream=https://github.com/LedgerHQ/app-bitcoin
+          fail() { echo "::error::$1"; exit 1; }
+
+          # .gitmodules declares this submodule and nothing else: no ignore or update setting, and
+          # no other section claiming the same path
+          expected="$(printf '%s\n' \
+            "submodule.bitcoin_app_base.branch=baseapp" \
+            "submodule.bitcoin_app_base.path=bitcoin_app_base" \
+            "submodule.bitcoin_app_base.url=$upstream")"
+          declared="$(git config --blob HEAD:.gitmodules --list | sort)" \
+            || fail ".gitmodules is missing from the commit"
+          [ "$declared" = "$expected" ] \
+            || fail ".gitmodules must declare only bitcoin_app_base, at $upstream, branch baseapp"
+
+          # the commit recorded for bitcoin_app_base, read from the tree
+          entry="$(git ls-tree HEAD -- bitcoin_app_base)"
+          [ -n "$entry" ] || fail "bitcoin_app_base is missing from the commit"
+          read -r mode type pinned path <<< "$entry"
+          [ "$mode $type $path" = "160000 commit bitcoin_app_base" ] \
+            || fail "bitcoin_app_base is not a submodule (found: $mode $type)"
+
+          # the tip of baseapp, read from the canonical URL
+          tip="$(git ls-remote --exit-code "$upstream" refs/heads/baseapp \
+            | awk '$2 == "refs/heads/baseapp" { print $1 }')" \
+            || fail "cannot read the baseapp branch of $upstream"
+          [ -n "$tip" ] || fail "cannot read the baseapp branch of $upstream"
+
+          [ "$pinned" = "$tip" ] \
+            || fail "The submodule is not up to date: bitcoin_app_base is at $pinned, baseapp is at $tip"
+          echo "bitcoin_app_base is at the baseapp tip $tip"
