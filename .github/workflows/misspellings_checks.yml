@@ -13,16 +13,23 @@ on:
       - develop
   pull_request:
 
+# Least privilege: the job only reads the repository.
+permissions:
+  contents: read
+
 jobs:
   misspell:
     name: Check misspellings
     runs-on: ubuntu-latest
     steps:
       - name: Clone
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Do not leave the job token in .git/config.
+          persist-credentials: false
 
       - name: Check misspellings
-        uses: codespell-project/actions-codespell@v2
+        uses: codespell-project/actions-codespell@8f01853be192eb0f849a5c7d721450e7a467c579 # v2.2
         with:
           builtin: clear,rare
           check_filenames: true

@@ -26,8 +26,31 @@ def sign_psbt_instruction_approve(model: Firmware, save_screenshot: bool = True)
     else:
         instructions.new_request("Review", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_REVIEW_TAP,
                                  save_screenshot=save_screenshot)
-        instructions.same_request("Transaction type", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_REVIEW_TAP,
+        instructions.same_request("Amount", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_REVIEW_TAP,
                                   save_screenshot=save_screenshot)
 
         instructions.confirm_transaction(save_screenshot=save_screenshot)
+    return instructions
+
+
+def sign_psbt_instruction_reject(model: Firmware, save_screenshot: bool = True) -> Instructions:
+    """
+    Creates the ragger instructions for rejecting the custom transaction type at the last step.
+    """
+
+    instructions = Instructions(model)
+
+    if model.name.startswith("nano"):
+        instructions.new_request("Reject transaction", save_screenshot=save_screenshot)
+    else:
+        instructions.new_request("Review", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_REVIEW_TAP,
+                                 save_screenshot=save_screenshot)
+        instructions.same_request("Amount", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_REVIEW_TAP,
+                                  save_screenshot=save_screenshot)
+        instructions.same_request("Sign transaction", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_REVIEW_REJECT,
+                                  save_screenshot=save_screenshot)
+        instructions.same_request("Reject", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_CHOICE_CONFIRM,
+                                  save_screenshot=save_screenshot)
+        instructions.new_request("rejected", NavInsID.USE_CASE_REVIEW_TAP, NavInsID.USE_CASE_STATUS_DISMISS,
+                                 save_screenshot=save_screenshot)
     return instructions
