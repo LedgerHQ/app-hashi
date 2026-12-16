@@ -284,6 +284,15 @@ static void test_other_program_is_a_mismatch(void **state) {
     assert_refused_with(EC_HASHI_ADDRESS_MISMATCH);
 }
 
+// a BIP-322 message signing request is not a transaction: refused, and never displayed
+static void test_bip322_message_signing_is_refused(void **state) {
+    (void) state;
+    st.bip322.is_message_signing = true;
+    assert_false(validate_and_display_transaction(&dc, &st, internal_inputs, internal_outputs));
+    assert_false(displayed);
+    assert_int_equal(sent_sw, SW_NOT_SUPPORTED);
+}
+
 static void test_deposit_at_minimum_is_accepted(void **state) {
     (void) state;
     set_amount(HASHI_DEPOSIT_MINIMUM_SATS);
@@ -309,6 +318,7 @@ int main(void) {
         cmocka_unit_test_setup(test_derivation_failure, setup_valid_deposit),
         cmocka_unit_test_setup(test_refused_deposit_is_not_displayed, setup_valid_deposit),
         cmocka_unit_test_setup(test_other_program_is_a_mismatch, setup_valid_deposit),
+        cmocka_unit_test_setup(test_bip322_message_signing_is_refused, setup_valid_deposit),
         cmocka_unit_test_setup(test_deposit_at_minimum_is_accepted, setup_valid_deposit),
         cmocka_unit_test_setup(test_deposit_below_minimum_is_refused, setup_valid_deposit),
     };
